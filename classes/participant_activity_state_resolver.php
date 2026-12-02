@@ -197,9 +197,14 @@ final class participant_activity_state_resolver {
                 $this->coursecontext,
                 '',
                 0,
-                'u.id,u.firstname,u.lastname,u.email',
+                'u.id,u.' . implode(',u.', \core_user\fields::get_name_fields()),
                 'u.lastname ASC, u.firstname ASC'
             );
+
+        $members = group_access::allowed_members($this->course);
+        if ($members !== null) {
+            $users = array_intersect_key($users, $members);
+        }
 
         $questionlower =
             \core_text::strtolower(
@@ -262,7 +267,12 @@ final class participant_activity_state_resolver {
         foreach ($users as $user) {
             if (
                 empty($user->id) ||
-                isguestuser($user)
+                isguestuser($user) ||
+                !has_capability(
+                    'moodle/course:isincompletionreports',
+                    $this->coursecontext,
+                    $user->id
+                )
             ) {
                 continue;
             }
@@ -292,7 +302,7 @@ final class participant_activity_state_resolver {
     private function activity_evidence(
         array $users
     ): array {
-        global $USER;
+        global $USER, $CFG;
 
         if (!$users) {
             return [];
@@ -318,6 +328,9 @@ final class participant_activity_state_resolver {
 
         $result = [];
 
+        require_once($CFG->libdir . '/completionlib.php');
+        $completion = new \completion_info($this->course);
+
         foreach ($modinfo->get_cms() as $cm) {
             if (!$cm instanceof \cm_info) {
                 continue;
@@ -338,6 +351,15 @@ final class participant_activity_state_resolver {
                 !$cm->uservisible &&
                 !$canviewhidden
             ) {
+                continue;
+            }
+
+            $members = group_access::allowed_members($this->course, $cm);
+            $activityuserids = $members === null ? $userids : array_values(array_filter(
+                $userids,
+                static fn(int $userid): bool => isset($members[$userid])
+            ));
+            if (!$activityuserids) {
                 continue;
             }
 
@@ -364,6 +386,24 @@ final class participant_activity_state_resolver {
                     [],
             ];
 
+            if (
+                $completion->is_enabled($cm) &&
+                (
+                    is_siteadmin() ||
+                    has_capability(
+                        'report/progress:view',
+                        $context
+                    )
+                )
+            ) {
+                $entry['completionusers'] =
+                    $this->participant_completion_evidence(
+                        $completion,
+                        $cm,
+                        $userids
+                    );
+            }
+
             switch ($cm->modname) {
                 case 'assign':
                     if (
@@ -376,7 +416,7 @@ final class participant_activity_state_resolver {
                             $this->assignment_user_evidence(
                                 $cm,
                                 $context,
-                                $userids
+                                $activityuserids
                             );
                     }
                     break;
@@ -396,7 +436,7 @@ final class participant_activity_state_resolver {
                             $this->quiz_user_evidence(
                                 $cm,
                                 $context,
-                                $userids
+                                $activityuserids
                             );
                     }
                     break;
@@ -412,7 +452,10 @@ final class participant_activity_state_resolver {
                     break;
             }
 
-            if ($entry['users']) {
+            if (
+                $entry['users'] ||
+                !empty($entry['completionusers'])
+            ) {
                 $result[] = $entry;
             }
         }
@@ -431,6 +474,61 @@ final class participant_activity_state_resolver {
      * @param int[] $userids
      * @return array<int, array<string, mixed>>
      */
+    /**
+     * Recorded Moodle completion state for authorized participant review.
+     *
+     * @param \completion_info $completion
+     * @param \cm_info $cm
+     * @param int[] $userids
+     * @return array
+     */
+    private function participant_completion_evidence(
+        \completion_info $completion,
+        \cm_info $cm,
+        array $userids
+    ): array {
+        $result = [];
+
+        foreach ($userids as $userid) {
+            $data = $completion->get_data(
+                $cm,
+                false,
+                (int)$userid
+            );
+
+            $state = (int)(
+                $data->completionstate ??
+                COMPLETION_INCOMPLETE
+            );
+
+            $status = match ($state) {
+                COMPLETION_COMPLETE => 'complete',
+                COMPLETION_COMPLETE_PASS => 'passed',
+                COMPLETION_COMPLETE_FAIL => 'failed',
+                default => 'incomplete'
+            };
+
+            $result[] = [
+                'userid' => (int)$userid,
+                'state' => $state,
+                'status' => $status,
+                'complete' => in_array(
+                    $state,
+                    [
+                        COMPLETION_COMPLETE,
+                        COMPLETION_COMPLETE_PASS
+                    ],
+                    true
+                ),
+                'timemodified' => (int)(
+                    $data->timemodified ?? 0
+                )
+            ];
+        }
+
+        return $result;
+    }
+
     private function assignment_user_evidence(
         \cm_info $cm,
         \context_module $context,

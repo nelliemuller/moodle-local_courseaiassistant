@@ -377,7 +377,7 @@ final class assignment_submission_content_resolver {
                         'id' =>
                             $userid,
                     ],
-                    'id,firstname,lastname',
+                    'id,' . implode(',', \core_user\fields::get_name_fields()),
                     IGNORE_MISSING
                 );
 
@@ -541,6 +541,8 @@ final class assignment_submission_content_resolver {
                 'id,userid'
             );
 
+        $rows = group_access::filter_records($rows, group_access::allowed_members($this->course, $cm));
+
         $userids = [];
 
         foreach ($rows as $row) {
@@ -572,7 +574,7 @@ final class assignment_submission_content_resolver {
                         'id' =>
                             $userid,
                     ],
-                    'id,firstname,lastname',
+                    'id,' . implode(',', \core_user\fields::get_name_fields()),
                     IGNORE_MISSING
                 );
 

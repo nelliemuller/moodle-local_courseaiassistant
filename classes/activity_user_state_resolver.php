@@ -318,6 +318,10 @@ final class activity_user_state_resolver {
         \cm_info $cm,
         int $userid
     ): array {
+        global $CFG;
+
+        require_once($CFG->dirroot . '/grade/querylib.php');
+
         try {
             $items =
                 grade_get_grade_items_for_activity(

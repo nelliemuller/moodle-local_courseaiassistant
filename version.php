@@ -26,8 +26,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_courseaiassistant';
-$plugin->version = 2026091600;
+$plugin->version = 2026120201;
 $plugin->requires = 2025041400;
-$plugin->supported = [500, 502];
+$plugin->supported = [500, 503];
 $plugin->maturity = MATURITY_RC;
-$plugin->release = '2.1.0-rc29';
+$plugin->release = '2.1.0-rc34';

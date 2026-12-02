@@ -390,6 +390,10 @@ final class activity_work_state_resolver {
                 ]
             );
 
+        $members = group_access::allowed_members($this->course, $cm);
+        $submissions = group_access::filter_records($submissions, $members);
+        $grades = group_access::filter_records($grades, $members);
+
         $grademap = [];
 
         foreach ($grades as $grade) {
@@ -700,6 +704,8 @@ final class activity_work_state_resolver {
                 ],
                 'userid ASC, attempt ASC'
             );
+
+        $attempts = group_access::filter_records($attempts, group_access::allowed_members($this->course, $cm));
 
         $userids = [];
         foreach ($attempts as $attempt) {

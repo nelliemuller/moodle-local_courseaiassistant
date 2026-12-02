@@ -98,42 +98,13 @@ final class teacher_work {
                 continue;
             }
 
-            $groupsql = '';
             $params = ['forumid' => (int)$forum->id];
 
-            if (
-                groups_get_activity_groupmode($cm) == SEPARATEGROUPS &&
-                !has_capability('moodle/site:accessallgroups', $context, $USER)
-            ) {
-                $groupids = array_keys(
-                    groups_get_all_groups(
-                        $this->course->id,
-                        $USER->id,
-                        $cm->groupingid
-                    )
-                );
-
-                $groupids = array_values(
-                    array_unique(
-                        array_map('intval', $groupids)
-                    )
-                );
-
-                // Group 0 discussions are visible to everyone.
-                $groupids[] = 0;
-
-                [$insql, $inparams] = $DB->get_in_or_equal(
-                    $groupids,
-                    SQL_PARAMS_NAMED,
-                    'teacherworkgroup'
-                );
-
-                $groupsql = " AND d.groupid {$insql}";
-                $params = array_merge($params, $inparams);
-            }
+            [$groupsql, $groupparams] = group_access::forum_group_sql($cm);
+            $params += $groupparams;
 
             $discussions = $DB->get_records_sql(
-                "SELECT d.id, d.name
+                "SELECT d.*
                    FROM {forum_discussions} d
                   WHERE d.forum = :forumid
                         {$groupsql}
@@ -144,12 +115,7 @@ final class teacher_work {
             $forumhaswork = false;
 
             foreach ($discussions as $discussion) {
-                $posts = $DB->get_records(
-                    'forum_posts',
-                    ['discussion' => $discussion->id],
-                    'created ASC',
-                    'id,userid,parent,subject,created'
-                );
+                $posts = group_access::forum_posts($cm, $forum, $discussion);
 
                 if (!$posts) {
                     continue;

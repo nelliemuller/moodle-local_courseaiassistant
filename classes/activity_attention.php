@@ -475,54 +475,12 @@ final class activity_attention {
             'forumid' => (int)$forum->id,
         ];
 
-        $groupsql = '';
-
-        if (
-            groups_get_activity_groupmode($cm) == SEPARATEGROUPS &&
-            !has_capability(
-                'moodle/site:accessallgroups',
-                $context,
-                $USER
-            )
-        ) {
-            $groupids = array_keys(
-                groups_get_all_groups(
-                    $this->course->id,
-                    $USER->id,
-                    $cm->groupingid
-                )
-            );
-
-            $groupids = array_values(
-                array_unique(
-                    array_map('intval', $groupids)
-                )
-            );
-
-            $groupids[] = 0;
-
-            [$insql, $inparams] =
-                $DB->get_in_or_equal(
-                    $groupids,
-                    SQL_PARAMS_NAMED,
-                    'attngroup'
-                );
-
-            $groupsql =
-                " AND d.groupid {$insql}";
-
-            $params =
-                array_merge(
-                    $params,
-                    $inparams
-                );
-        }
+        [$groupsql, $groupparams] = group_access::forum_group_sql($cm);
+        $params += $groupparams;
 
         $discussions =
             $DB->get_records_sql(
-                "SELECT d.id,
-                        d.name,
-                        d.userid
+                "SELECT d.*
                    FROM {forum_discussions} d
                   WHERE d.forum = :forumid
                         {$groupsql}
@@ -536,16 +494,7 @@ final class activity_attention {
 
         foreach ($discussions as $discussion) {
 
-            $posts =
-                $DB->get_records(
-                    'forum_posts',
-                    [
-                        'discussion' =>
-                            (int)$discussion->id,
-                    ],
-                    'created ASC, id ASC',
-                    'id,userid,parent,subject,message,messageformat,created'
-                );
+            $posts = group_access::forum_posts($cm, $forum, $discussion);
 
             if (!$posts) {
                 continue;
@@ -841,7 +790,7 @@ final class activity_attention {
     private function activity_work_users(
         \cm_info $cm
     ): array {
-        global $DB, $USER;
+        global $DB;
 
         $userids = [];
         $basis = 'unsupported';
@@ -851,73 +800,21 @@ final class activity_attention {
          * work exists when the participant has actually posted
          * in this forum.
          */
+        $members = group_access::allowed_members($this->course, $cm);
         if ($cm->modname === 'forum') {
-            $context = \context_module::instance($cm->id);
-
-            $params = [
-                'forumid' => (int)$cm->instance,
-            ];
-
-            $groupsql = '';
-
-            if (
-                groups_get_activity_groupmode($cm) == SEPARATEGROUPS &&
-                !has_capability(
-                    'moodle/site:accessallgroups',
-                    $context,
-                    $USER
-                )
-            ) {
-                $groupids = array_keys(
-                    groups_get_all_groups(
-                        $this->course->id,
-                        $USER->id,
-                        $cm->groupingid
-                    )
-                );
-
-                $groupids = array_values(
-                    array_unique(
-                        array_map('intval', $groupids)
-                    )
-                );
-
-                // Group 0 discussions are visible to everyone.
-                $groupids[] = 0;
-
-                [$insql, $inparams] =
-                    $DB->get_in_or_equal(
-                        $groupids,
-                        SQL_PARAMS_NAMED,
-                        'gradeworkgroup'
-                    );
-
-                $groupsql = " AND d.groupid {$insql}";
-                $params = array_merge(
-                    $params,
-                    $inparams
-                );
-            }
-
-            $records = $DB->get_records_sql(
-                "SELECT DISTINCT p.userid
-                   FROM {forum_discussions} d
-                   JOIN {forum_posts} p
-                     ON p.discussion = d.id
-                  WHERE d.forum = :forumid
-                        {$groupsql}
-                    AND p.userid > 0",
+            $forum = $DB->get_record('forum', ['id' => $cm->instance], '*', MUST_EXIST);
+            [$groupsql, $params] = group_access::forum_group_sql($cm);
+            $params['forumid'] = $cm->instance;
+            $discussions = $DB->get_records_sql(
+                "SELECT d.* FROM {forum_discussions} d WHERE d.forum = :forumid {$groupsql}",
                 $params
             );
-
-            foreach ($records as $record) {
-                $userid = (int)$record->userid;
-
-                if (
-                    $userid > 0 &&
-                    !$this->is_teacher_user($userid)
-                ) {
-                    $userids[$userid] = $userid;
+            foreach ($discussions as $discussion) {
+                foreach (group_access::forum_posts($cm, $forum, $discussion) as $post) {
+                    $userid = (int)$post->userid;
+                    if ($userid > 0 && !$this->is_teacher_user($userid)) {
+                        $userids[$userid] = $userid;
+                    }
                 }
             }
 
@@ -955,6 +852,10 @@ final class activity_attention {
 
                 $basis = 'assignment_submissions';
             }
+        }
+
+        if ($members !== null) {
+            $userids = array_intersect_key($userids, $members);
         }
 
         return [

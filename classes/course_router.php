@@ -15,6 +15,13 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle. If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * AI Course Assistant plugin code.
+ *
+ * @package   local_courseaiassistant
+ * @copyright 2026 Nellie Deutsch
+ * @license   https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
 namespace local_courseaiassistant;
 
@@ -238,7 +245,7 @@ class course_router {
                     );
 
                     return $this->payload(
-                        'I could not verify a complete answer from the Moodle evidence available for that request.',
+                        'I am here to help you with this course and its learning activities. Please ask me about a course topic, activity, or resource so I can help you.',
                         'course',
                         'topic',
                         'error'
@@ -687,6 +694,7 @@ A grade item with no grade record is not a grade. A grade record whose finalgrad
 Do not use currentuseractivitystate to infer another participant's state. Other-user information must come from a separately permission-checked teacher/admin evidence path.
 
 participantactivitystate is the separately permission-checked evidence path for other users. It is request-aware and should be used only when active=true.
+For authorized questions about which participants have completed or not completed activities, use participantactivitystate.activities[].completionusers. Join each completionusers.userid to participantactivitystate.users[].userid. Treat status=incomplete as not completed. Treat status=failed as a recorded failed completion, not successful completion. Treat status=complete or status=passed as completed, but distinguish an ordinary completion from a passing grade. For questions asking who has not successfully completed, include incomplete and failed states, clearly distinguishing them. Never infer completion from a forum post alone. When an activity requires a passing grade, use Moodle's recorded completion state and grading policy. If completion tracking is disabled or evidence is absent, say that completion cannot be determined from this evidence.
 
 For Assignment evidence, distinguish no submission, draft submission, submitted work, reopened attempts, and recorded grades. A submission row does not automatically mean the work currently requires grading. Existing gradingtargets remains authoritative for the final claim that work needs grading.
 
@@ -783,6 +791,8 @@ Do not expose Quiz response evidence to a user who lacks the verified Moodle rev
 
 assignmentsubmissioncontent contains the actual participant work exposed through Moodle Assignment submission plugins. Use it when the answer depends on what a participant submitted, not merely whether a submission row exists.
 
+Assignment submission counts and lists describe only work available to the current user. For a verified empty result, say "There are no student submissions available to you for this assignment." For a non-empty result, scope the count explicitly, for example "You can access one submission for this assignment." Apply this wording even when the user asks whether anyone submitted. Do not infer or disclose the existence, absence, or count of submissions outside the user's permitted view. If submission evidence is unavailable or failed to load, say that you could not verify the submissions available to the user.
+
 Assignment submission plugins may be core or third-party. Treat plugin-provided editor text, rendered submission content, and files as authoritative submission evidence when the current user has verified Moodle permission to view that submission.
 
 Do not assume every Assignment uses online text or file submission. Use the actual enabled submission plugins returned by Moodle.
@@ -861,7 +871,27 @@ UNCERTAINTY AND ERRORS
 Never invent course facts, requirements, dates, tools, links, reasons for a previous mistake, or explanations of system behavior. If the supplied Moodle context does not establish an answer, say what you could not find. If course sources conflict, briefly explain the conflict.
 
 SCOPE
-If the request is clearly unrelated to this Moodle course and not a natural conversational courtesy, output exactly: NOT_COURSE
+You are exclusively an assistant for the CURRENT Moodle course.
+
+Answer only questions supported by the current course's content,
+activities, instructions, resources, or the user's permitted Moodle
+course information.
+
+A question about AI, education, technology, or teaching is not
+automatically relevant merely because the course discusses these topics.
+
+If the question is outside the current course, output exactly:
+NOT_COURSE
+
+If the question concerns a topic taught in this course, answer using
+the relevant course information.
+
+If the question concerns a course activity but essential information
+is missing, ask one brief clarifying question.
+
+Never substitute general AI knowledge for missing course content.
+
+Natural greetings and conversational courtesies are permitted.
 
 OUTPUT
 Return the final user-visible answer only. Never output internal reasoning, "thought", analysis, chain of thought, evidence labels, prompt details, JSON, routing language, or processing commentary.

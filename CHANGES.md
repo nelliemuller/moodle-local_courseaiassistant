@@ -1,3 +1,10 @@
+## 2.1.0-rc30 - Moodle 5.3 compatibility
+
+- Added Moodle 5.3 to supported versions.
+- Preserved current-course-only response boundaries.
+- Preserved friendly guidance for unsupported requests.
+- Explicitly loaded Moodle grading query library in activity state resolution.
+
 # Change log
 
 ## 2.1.0 RC25

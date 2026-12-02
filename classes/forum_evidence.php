@@ -81,41 +81,8 @@ final class forum_evidence {
             'forumid' => (int)$forum->id,
         ];
 
-        $groupsql = '';
-
-        if (
-            groups_get_activity_groupmode($cm) == SEPARATEGROUPS &&
-            !has_capability(
-                'moodle/site:accessallgroups',
-                $context,
-                $USER
-            )
-        ) {
-            $groupids = array_keys(
-                groups_get_all_groups(
-                    $this->course->id,
-                    $USER->id,
-                    $cm->groupingid
-                )
-            );
-
-            $groupids = array_values(
-                array_unique(
-                    array_map('intval', $groupids)
-                )
-            );
-
-            $groupids[] = 0;
-
-            [$insql, $inparams] = $DB->get_in_or_equal(
-                $groupids,
-                SQL_PARAMS_NAMED,
-                'forumevidencegroup'
-            );
-
-            $groupsql = " AND d.groupid {$insql}";
-            $params = array_merge($params, $inparams);
-        }
+        [$groupsql, $groupparams] = group_access::forum_group_sql($cm);
+        $params += $groupparams;
 
         $discussions = $DB->get_records_sql(
             "SELECT d.*
@@ -130,11 +97,7 @@ final class forum_evidence {
         $participantevidence = [];
 
         foreach ($discussions as $discussion) {
-            $posts = $DB->get_records(
-                'forum_posts',
-                ['discussion' => $discussion->id],
-                'created ASC'
-            );
+            $posts = group_access::forum_posts($cm, $forum, $discussion);
 
             if (!$posts) {
                 continue;
@@ -158,7 +121,7 @@ final class forum_evidence {
                 $author = $DB->get_record(
                     'user',
                     ['id' => $userid],
-                    'id,firstname,lastname',
+                    'id,' . implode(',', \core_user\fields::get_name_fields()),
                     IGNORE_MISSING
                 );
 
@@ -176,7 +139,7 @@ final class forum_evidence {
                     $replyauthor = $DB->get_record(
                         'user',
                         ['id' => $candidate->userid],
-                        'id,firstname,lastname',
+                        'id,' . implode(',', \core_user\fields::get_name_fields()),
                         IGNORE_MISSING
                     );
 
@@ -214,7 +177,7 @@ final class forum_evidence {
                     $rater = $DB->get_record(
                         'user',
                         ['id' => $rating->userid],
-                        'id,firstname,lastname',
+                        'id,' . implode(',', \core_user\fields::get_name_fields()),
                         IGNORE_MISSING
                     );
 
@@ -378,7 +341,11 @@ final class forum_evidence {
         /*
          * Whole-forum or rating-derived gradebook evidence.
          */
+        $members = group_access::allowed_members($this->course, $cm);
         foreach ($participantevidence as $userid => &$participant) {
+            if ($members !== null && !isset($members[$userid])) {
+                continue;
+            }
             $participant['forumgrade'] =
                 $this->participant_grade(
                     $cm,

@@ -15,6 +15,13 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle. If not, see <https://www.gnu.org/licenses/>.
 
+/**
+ * AI Course Assistant plugin code.
+ *
+ * @package   local_courseaiassistant
+ * @copyright 2026 Nellie Deutsch
+ * @license   https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
 
 namespace local_courseaiassistant;
 
@@ -75,7 +82,7 @@ class course_content_reader {
      * @return array
      */
     public function read_forum(\cm_info $cm, ?\stdClass $forum): array {
-        global $DB, $USER;
+        global $CFG, $DB;
 
         if (!$forum) {
             return [];
@@ -87,18 +94,11 @@ class course_content_reader {
         }
 
         $params = ['forumid' => (int)$forum->id];
-        $groupsql = '';
-        $groupmode = groups_get_activity_groupmode($cm);
-        if ($groupmode == SEPARATEGROUPS && !has_capability('moodle/site:accessallgroups', $context)) {
-            $groupids = array_keys(groups_get_all_groups($this->course->id, $USER->id, $cm->groupingid));
-            $groupids[] = 0;
-            [$insql, $inparams] = $DB->get_in_or_equal(array_values(array_unique($groupids)), SQL_PARAMS_NAMED, 'forumgroup');
-            $groupsql = ' AND d.groupid ' . $insql;
-            $params += $inparams;
-        }
+        [$groupsql, $groupparams] = group_access::forum_group_sql($cm);
+        $params += $groupparams;
 
         $discussions = $DB->get_records_sql(
-            "SELECT d.id, d.name, d.firstpost, d.groupid, d.timemodified
+            "SELECT d.*
                FROM {forum_discussions} d
               WHERE d.forum = :forumid {$groupsql}
            ORDER BY d.timemodified DESC",
@@ -107,18 +107,18 @@ class course_content_reader {
             100
         );
 
+        require_once($CFG->dirroot . '/mod/forum/lib.php');
         $children = [];
         foreach ($discussions as $discussion) {
             // For the course-wide map, keep discussion metadata and the opening post only.
             // Full replies are loaded only when a question targets a specific discussion/post.
-            $root = $DB->get_record('forum_posts', ['id' => $discussion->firstpost], 'id,subject,message,messageformat,created,modified,parent');
-            $text = '';
-            $media = [];
-            if ($root) {
-                $read = $this->read_html((string)$root->message, (int)$root->messageformat, $context, 'forum_discussion_opening_post');
-                $text = $read['text'];
-                $media = $read['media'];
+            $root = $DB->get_record('forum_posts', ['id' => $discussion->firstpost]);
+            if (!$root || !forum_user_can_see_post($forum, $discussion, $root, null, $cm)) {
+                continue;
             }
+            $read = $this->read_html((string)$root->message, (int)$root->messageformat, $context, 'forum_discussion_opening_post');
+            $text = $read['text'];
+            $media = $read['media'];
             $children[] = [
                 'kind' => 'discussion',
                 'id' => (int)$discussion->id,
@@ -138,7 +138,7 @@ class course_content_reader {
      * Used only when the current page or user question identifies that discussion.
      */
     public function read_discussion(\cm_info $cm, ?\stdClass $forum, int $discussionid): ?array {
-        global $DB, $USER;
+        global $DB;
 
         if (!$forum || $discussionid <= 0) {
             return null;
@@ -152,14 +152,10 @@ class course_content_reader {
         if (!$discussion) {
             return null;
         }
-        if (groups_get_activity_groupmode($cm) == SEPARATEGROUPS && !has_capability('moodle/site:accessallgroups', $context)) {
-            $allowed = array_keys(groups_get_all_groups($this->course->id, $USER->id, $cm->groupingid));
-            if ((int)$discussion->groupid !== 0 && !in_array((int)$discussion->groupid, array_map('intval', $allowed), true)) {
-                return null;
-            }
+        $posts = group_access::forum_posts($cm, $forum, $discussion);
+        if (!$posts) {
+            return null;
         }
-
-        $posts = $DB->get_records('forum_posts', ['discussion' => $discussionid], 'created ASC', 'id,userid,subject,message,messageformat,created,modified,parent');
         $postitems = [];
         $alltext = [];
         $allmedia = [];
@@ -167,7 +163,7 @@ class course_content_reader {
             $read = $this->read_html((string)$post->message, (int)$post->messageformat, $context, 'forum_post');
             $author = '';
             if (!empty($post->userid)) {
-                $user = $DB->get_record('user', ['id' => $post->userid], 'id,firstname,lastname');
+                $user = $DB->get_record('user', ['id' => $post->userid], 'id,' . implode(',', \core_user\fields::get_name_fields()));
                 if ($user) {
                     $author = fullname($user);
                 }

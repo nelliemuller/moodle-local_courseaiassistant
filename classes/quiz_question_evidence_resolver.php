@@ -316,6 +316,8 @@ final class quiz_question_evidence_resolver {
                 'userid ASC, attempt ASC'
             );
 
+        $attempts = group_access::filter_records($attempts, group_access::allowed_members($this->course, $cm));
+
         $userids = [];
         foreach ($attempts as $attempt) {
             $userid =
@@ -335,7 +337,7 @@ final class quiz_question_evidence_resolver {
                     'id',
                     array_values($userids),
                     '',
-                    'id,firstname,lastname'
+                    'id,' . implode(',', \core_user\fields::get_name_fields())
                 );
         }
 
